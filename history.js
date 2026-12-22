@@ -9,7 +9,7 @@ function standardizeName(name) {
   const sm = name.match(/\bS(\d+)\b|Season\s*(\d+)/i);
   if (!sm) return null;
   const s = sm[1] || sm[2];
-  if (/\bWorlds\b|\bWC\b/i.test(name)) return `S${s}WC`;
+  if (/\bWorlds\b|\bWC\b|World Championship/i.test(name)) return `S${s}WC`;
   if (/Battle Tower|\bBT\b/i.test(name)) {
     const n = name.match(/(?:Battle Tower|\bBT)\s*[-#]?\s*(\d+)/i);
     return `S${s}BT` + (n ? `-${n[1]}` : '');
@@ -33,7 +33,7 @@ function buildRows(tournaments) {
       const score = fmtScore(p.score);
       if (score === '' || score === '0-0') continue;                // rounds that never happened
       rows.push({
-        cycle, round: p.round, score, wins: p.score.wins ?? 0, losses: p.score.losses ?? 0,
+        tid: t.id, tenant: t.tenantId, cycle, round: p.round, score, wins: p.score.wins ?? 0, losses: p.score.losses ?? 0,
         team: p.battleParty.map(m => ({ id: m.id, name: m.name, shadow: !!m.isShadow, dex: m.dexNumber })),
       });
     }
@@ -65,20 +65,59 @@ function tableHtml(rows) {
       const m = r.team[i];
       mons.push(`<td class="sprite">${m ? `<div class="mon">${spriteImg(m.id, m.shadow, m.dex, m.name + (m.shadow ? ' (Shadow)' : ''))}</div>` : ''}</td>`);
     }
-    return `<tr><td>${escHtml(r.cycle)}</td><td>${r.round}</td><td>${escHtml(r.score)}</td>${mons.join('')}</tr>`;
+    return `<tr><td>${escHtml(r.cycle)}</td><td>${r.round}</td><td>${escHtml(r.score)}</td><td class="metacol" data-tid="${escHtml(r.tid || '')}" data-r="${r.round}"></td>${mons.join('')}</tr>`;
   }).join('');
-  return `<table class="bf-table"><colgroup><col style="width:16%"><col style="width:11%"><col style="width:11%"></colgroup>
-    <thead><tr><th>Cycle</th><th>Round</th><th>Score</th><th colspan="6"></th></tr></thead><tbody>${body}</tbody></table>`;
+  return `<table class="bf-table"><colgroup><col style="width:16%"><col style="width:11%"><col style="width:11%"><col class="metacol" style="width:14%"></colgroup>
+    <thead><tr><th>Cycle</th><th>Round</th><th>Score</th><th class="metacol">Meta</th><th colspan="6"></th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function csvFor(name, rows) {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [['Trainer', 'Cycle', 'Round', 'Score', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'].join(',')];
+  const withMeta = rows.some(r => r.meta);
+  const lines = [['Trainer', 'Cycle', 'Round', 'Score', ...(withMeta ? ['Meta'] : []), 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'].join(',')];
   for (const r of rows) {
     const mons = Array.from({ length: 6 }, (_, i) => r.team[i] ? r.team[i].id + (r.team[i].shadow ? ' (S)' : '') : '');
-    lines.push([name, r.cycle, r.round, r.score, ...mons].map(q).join(','));
+    lines.push([name, r.cycle, r.round, r.score, ...(withMeta ? [r.meta || ''] : []), ...mons].map(q).join(','));
   }
   return lines.join('\n');
+}
+
+/* ---------- meta column (desktop only) ----------
+   A trainer's profile doesn't say which meta each round was played in, but the tournament's bracket does: find the trainer's
+   sets in that round and read the meta off them, then name it from the tournament's own meta list. Brackets are big, so this
+   runs after the table is shown, a few at a time, and fills the column in as each tournament arrives. */
+async function metasForTournament(tid, tenant, trainerId) {
+  const base = `/api/v2/community/${tenant || BF_COMMUNITY}/tournament/${tid}`;
+  const [info, br] = await Promise.all([zgJson(base), zgJson(base + '/brackets')]);
+  const finder = metaSlotFinder(info.teamMetas), out = {};
+  for (const rd of br.rounds || []) for (const mu of rd.matchups || []) for (const sm of mu.subMatchups || [])
+    for (const p of [sm.participant1, sm.participant2]) {
+      if (!p || p.id !== trainerId || out[rd.round] !== undefined) continue;
+      const slot = finder.slot(p.meta);
+      if (slot >= 0) out[rd.round] = metaLabel(slot, finder.metas[slot].name);
+    }
+  return out;
+}
+async function fillMetas(trainer, rows, my) {
+  if (!matchMedia('(min-width: 601px)').matches) return;          // mobile hides the column, so skip the downloads
+  const tids = [...new Set(rows.map(r => r.tid).filter(Boolean))];
+  const queue = tids.slice();
+  const worker = async () => {
+    while (queue.length) {
+      const tid = queue.shift();
+      try {
+        const sample = rows.find(r => r.tid === tid);
+        const byRound = await metasForTournament(tid, sample.tenant, trainer.id);
+        if (my !== hToken) return;
+        for (const r of rows) if (r.tid === tid && byRound[r.round]) {
+          r.meta = byRound[r.round];
+          const cell = hout.querySelector(`td.metacol[data-tid="${tid}"][data-r="${r.round}"]`);
+          if (cell) cell.textContent = r.meta;
+        }
+      } catch (e) { /* leave this tournament's cells empty */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, worker));
 }
 
 /* ---------- page ---------- */
@@ -133,6 +172,7 @@ async function showTrainer(trainer) {
     a.download = `${trainer.name}_history.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   history.replaceState(null, '', '#history/' + encodeURIComponent(trainer.name));
+  fillMetas(trainer, rows, my);
 }
 
 $('h-form').addEventListener('submit', e => { e.preventDefault(); searchTrainer(hq.value); hq.blur(); });
