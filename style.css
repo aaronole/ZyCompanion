@@ -54,7 +54,7 @@ a { color: var(--link); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; padding: 5px 13px; border-radius: 14px; font-size: 13px; font-weight: 700; background: var(--chip); border: 1px solid var(--line); color: var(--ink); }
 .chip.on { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
-.filters { display: grid; grid-template-columns: 1fr 9rem; gap: 10px; margin-top: 16px; }
+.filters { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 16px; max-width: 28rem; }
 .filters label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); }
 .filters .field { margin-top: 4px; }
 .picker { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; max-width: 600px; margin: 0 auto; }
@@ -76,7 +76,7 @@ table.bf-table { table-layout: fixed; max-width: 1100px; margin: 0 auto; }
 table th, table td { padding: 2px 4px; text-align: center; font-size: 14px; white-space: nowrap; border-bottom: 1px solid color-mix(in srgb, var(--muted) 28%, transparent); }
 table th { padding-bottom: 6px; border-bottom: 2px solid color-mix(in srgb, var(--muted) 55%, transparent); font-weight: 800; }
 td.sprite { padding: 2px; }
-.mon { position: relative; width: 100%; max-width: 60px; margin: 0 auto; overflow: hidden; }
+.mon { position: relative; width: 100%; max-width: 54px; margin: 0 auto; overflow: hidden; }
 .mon::before { content: ""; display: block; padding-top: 100%; }
 .mon .spr, .mon .spr-missing { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .spr { object-fit: contain; display: block; pointer-events: none; }
@@ -90,25 +90,44 @@ td.sprite { padding: 2px; }
 .spr.shd-d { --haze: drop-shadow(0 0 3px #c026d3) drop-shadow(0 0 7px #7e22ce) drop-shadow(0 0 12px #6b21a8b0); }
 .spr.shd { filter: var(--haze); }
 
-/* usage table */
+/* usage table: fixed column widths sized to their widest value (digits are tabular, so 1ch each) */
+.seg .abbr { display: none; }
+.usage-table { table-layout: fixed; max-width: 760px; margin: 0 auto; font-size: 14px; }
+.usage-table th, .usage-table td { font-size: inherit; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+.usage-table col.c-pct { width: calc(8ch + 16px); }   /* "100.0%" and the header "Winrate" */
+.usage-table col.c-wl { width: calc(9.5ch + 16px); }  /* "XXXX-XXXX" */
+.usage-table col.c-sc { width: calc(6ch + 16px); }    /* "X.XX" and the header "Score" */
 .usage-table th.l, .usage-table td.l { text-align: left; }
-.usage-table th, .usage-table td { padding: 4px 8px; font-variant-numeric: tabular-nums; }
+.usage-table td.l { white-space: normal; overflow: hidden; }
 .usage-table th.sortable { cursor: pointer; user-select: none; }
-.usage-table th.sortable:hover { color: var(--link); }
-.usage-table td.l { display: flex; align-items: center; gap: 8px; border-bottom: 0; min-width: 11rem; }
-.usage-table tr { border-bottom: 1px solid color-mix(in srgb, var(--muted) 28%, transparent); }
-.mon.sm { width: 40px; max-width: 40px; margin: 0; flex: none; }
-.pname { font-weight: 700; white-space: normal; }
+.usage-table th.sortable:hover, .usage-table th.sorted { color: var(--link); }
+.nm { display: flex; align-items: center; gap: 8px; }
+.mon.sm { width: 36px; max-width: 36px; margin: 0; flex: none; }
+.metacol { white-space: normal; font-size: 13px; }
+.pname { font-weight: 700; white-space: normal; overflow-wrap: break-word; }
 .shdtag { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fff; background: #8b3fd0; border-radius: 6px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; }
 td.good { color: var(--win); font-weight: 700; }
 td.bad { color: var(--lose); font-weight: 700; }
 
 @media (max-width: 600px) {
   table.bf-table th, table.bf-table td { font-size: 11px; padding: 2px 1px; }
+  .metacol { display: none; }
   .brand { font-size: 21px; }
   .result-line h2 { font-size: 19px; }
-  .usage-table th, .usage-table td { padding: 4px 5px; font-size: 12px; }
-  .mon.sm { width: 32px; max-width: 32px; }
-  .usage-table td.l { min-width: 8rem; }
-  .filters { grid-template-columns: 1fr 6.5rem; }
+  .usage-table { font-size: 12px; }
+  .usage-table th, .usage-table td { padding: 4px 3px; }
+  .usage-table th { font-size: 11px; }
+  .usage-table col.c-pct { width: calc(7ch + 6px); }
+  .usage-table col.c-wl { width: calc(9ch + 6px); }
+  .usage-table col.c-sc { width: calc(5ch + 6px); }
+  .usage-table .arr { display: none; }
+  .nm { gap: 4px; }
+  .mon.sm { width: 27px; max-width: 27px; }
+  .pname { font-size: 11.5px; }
+  .shdtag { display: table; margin: 2px 0 0; font-size: 8px; padding: 1px 4px; }
+  /* meta toggle: GL / UL / ML so all five fit without scrolling */
+  .seg .full { display: none; }
+  .seg .abbr { display: inline; }
+  .seg.scroll { max-width: 100%; }
+  .seg.scroll button { padding: 8px 11px; font-size: 13px; }
 }
