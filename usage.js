@@ -4,7 +4,7 @@
    - a Pokémon "plays" a game when it is on a team in a set that was fully played (sets with 0 or 2 games are skipped)
    - usage = plays / (all games x 2 teams), winrate = wins / plays, score = winrate x ln(plays) */
 
-const USAGE_KEY = 'zc-usage-v1', USAGE_TTL = 30 * 60 * 1000;
+const USAGE_KEY = 'zc-usage-v2', USAGE_TTL = 30 * 60 * 1000;
 let U = null;               // { t, T: [{tier, region, metas: {key: {denom, mons: {pk: [plays, wins, losses]}}}}], dict, unassigned }
 let uLoading = false;
 const uState = { meta: METAS[0].key, tiers: new Set(), regions: new Set(), min: DEFAULT_MIN_GAMES, q: '', sort: 'score', dir: -1, limit: 50 };
@@ -56,18 +56,23 @@ async function loadUsage(force) {
     if (c && c.sig === sig && Date.now() - c.t < USAGE_TTL) { U = c; return; }
   }
   uLoading = true;
-  const dict = {}, unassigned = {}, T = [], failed = [];
+  const dict = {}, unassigned = {}, cycles = {}, T = [], failed = [];
   let done = 0;
   const bar = $('u-bar'), label = $('u-progress');
   $('u-loading').classList.remove('hidden');
   const queue = TOURNAMENTS.slice();
   const worker = async () => {
     while (queue.length) {
-      const [name, id] = queue.shift();
+      const [tlabel, id] = queue.shift();
       try {
-        const data = await zgJson(`/api/v2/community/${BF_COMMUNITY}/tournament/${id}/brackets`);
+        const base = `/api/v2/community/${BF_COMMUNITY}/tournament/${id}`;
+        // the tournament's own name ("Battle Frontier: NA Mythical S3C1") says its region, tier and cycle
+        const [data, info] = await Promise.all([zgJson(base + '/brackets'), zgJson(base).catch(() => null)]);
+        const name = info?.name || tlabel;
+        const cycle = standardizeName(name);
+        if (cycle && /^S\d+C\d+$/.test(cycle)) cycles[cycle] = (cycles[cycle] || 0) + 1;
         T.push({ tier: parseTier(name), region: parseRegion(name), metas: aggregate(data, dict, unassigned) });
-      } catch { failed.push(name); }
+      } catch (e) { failed.push(tlabel + (e?.message ? ` (${e.message})` : '')); }
       done++; bar.style.width = (done / TOURNAMENTS.length * 100) + '%';
       label.textContent = `Loading brackets… ${done} of ${TOURNAMENTS.length}`;
     }
@@ -75,7 +80,8 @@ async function loadUsage(force) {
   await Promise.all(Array.from({ length: 5 }, worker));
   uLoading = false;
   $('u-loading').classList.add('hidden');
-  U = { t: Date.now(), sig, T, dict, unassigned, failed };
+  const cycle = Object.entries(cycles).sort((a, b) => b[1] - a[1])[0]?.[0] || CYCLE_LABEL;
+  U = { t: Date.now(), sig, T, dict, unassigned, failed, cycle };
   if (T.length) store.set(USAGE_KEY, U);
 }
 
@@ -134,7 +140,7 @@ function renderUsage() {
       <label>Search<input id="u-q" class="field" type="search" autocomplete="off" placeholder="Pokémon name" value="${escHtml(uState.q)}"></label>
       <label>Min. games<input id="u-min" class="field" type="number" inputmode="numeric" min="0" value="${uState.min}"></label>
     </div>
-    <p class="caption">${CYCLE_LABEL} · ${games.toLocaleString()} games across ${tcount} tournament${tcount === 1 ? '' : 's'} · ${list.length} Pokémon${list.length ? '' : ' (try lowering Min. games)'}</p>
+    <p class="caption">${U.cycle || CYCLE_LABEL} · ${games.toLocaleString()} games across ${tcount} tournament${tcount === 1 ? '' : 's'} · ${list.length} Pokémon${list.length ? '' : ' (try lowering Min. games)'}</p>
     ${tcount ? `<div class="tablewrap"><table class="usage-table"><thead><tr>${COLS.map(([key, label, cls]) =>
       `<th class="${cls} sortable" data-sort="${key}">${label}${uState.sort === key ? (uState.dir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr></thead><tbody>${
       shown.map(r => `<tr><td class="l"><span class="mon sm">${spriteImg(r.id, r.shadow, r.dex, r.name + (r.shadow ? ' (Shadow)' : ''))}</span><span class="pname">${escHtml(r.name)}${r.shadow ? ' <i class="shdtag">Shadow</i>' : ''}</span></td>
@@ -144,7 +150,7 @@ function renderUsage() {
       <p class="caption">Score = win % × ln(games), so a Pokémon with a big sample ranks above one with a lucky handful of games. Click a column to sort.</p>`
       : `<div class="empty">No bracket data for this meta with these filters.</div>`}
     ${Object.keys(U.unassigned).length ? `<details class="poke"><summary>Unassigned metas</summary><div class="inner"><p class="caption">These meta names didn’t match any of the five metas in config.js, so their games are left out:</p><ul class="plain">${Object.entries(U.unassigned).map(([n, g]) => `<li>${escHtml(n)} (${g} games)</li>`).join('')}</ul></div></details>` : ''}
-    ${U.failed?.length ? `<div class="msg warn">Couldn’t load: ${U.failed.map(escHtml).join(', ')}. Those tournaments are missing from the numbers.</div>` : ''}
+    ${U.failed?.length ? `<div class="msg warn">Couldn’t load: ${U.failed.map(escHtml).join('; ')}. Those tournaments are missing from the numbers.</div>` : ''}
     <div class="actions"><button class="linkbtn" id="u-refresh">Refresh data</button><span class="caption">Updated ${new Date(U.t).toLocaleString()}</span></div>`;
 }
 
@@ -186,8 +192,9 @@ async function usageActivate() {
   $('u-error').classList.add('hidden');
   await loadUsage(false);
   if (!U || !U.T.length) {
+    const failedNote = U?.failed?.[0] ? ' — ' + escHtml(U.failed[0]) : '';
     $('u-error').classList.remove('hidden');
-    $('u-error').innerHTML = 'Couldn’t load any tournament data from Zygarden. <button class="linkbtn" id="u-retry">Try again</button>';
+    $('u-error').innerHTML = `Couldn’t load any tournament data from Zygarden${failedNote}. <button class="linkbtn" id="u-retry">Try again</button>`;
     $('u-retry').onclick = () => { U = null; usageActivate(); };
     U = null; return;
   }
