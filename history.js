@@ -95,9 +95,9 @@ async function searchTrainer(query) {
   hMsg('Searching…');
   let matches;
   try {
-    const data = await zgJson(`/api/v2/trainers?filter=${encodeURIComponent('name=*' + query)}&page=1&count=20`);
+    const data = await zgJson(`/api/v2/trainers?filter=name=*${encodeURIComponent(query)}&page=1&count=20`);
     matches = data.items || [];
-  } catch (e) { if (my === hToken) hMsg('Couldn’t reach Zygarden. Please try again in a moment.', 'warn'); return; }
+  } catch (e) { if (my === hToken) hMsg(`Couldn’t reach Zygarden (${escHtml(e.message)}). Please try again in a moment.`, 'warn'); return; }
   if (my !== hToken) return;
   if (!matches.length) { hMsg('Trainer not found.', 'warn'); return; }
   const exact = matches.filter(t => t.name.toLowerCase() === query.toLowerCase());
@@ -117,7 +117,7 @@ async function showTrainer(trainer) {
   hMsg(`Loading ${escHtml(trainer.name)}’s history…`);
   let tournaments;
   try { tournaments = await loadTournaments(trainer.id); }
-  catch (e) { if (my === hToken) hMsg('Couldn’t load that trainer’s history. Please try again.', 'warn'); return; }
+  catch (e) { if (my === hToken) hMsg(`Couldn’t load that trainer’s history (${escHtml(e.message)}). Please try again.`, 'warn'); return; }
   if (my !== hToken) return;
   const { rows, excluded } = buildRows(tournaments);
   hMsg('');
