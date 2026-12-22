@@ -12,12 +12,13 @@ const API_ORIGIN = 'https://api.zygarden.gg';
 // Battle Frontier's community id on Zygarden
 const BF_COMMUNITY = '019ce85c-32a5-49cf-b534-7e2e1b44d62f';
 
-// Shown on the Meta Usage tab, e.g. "S3C1". Change it when you swap in the next cycle's tournaments.
+// Fallback for the cycle shown on the Meta Usage tab. Normally it's read from the tournament names (e.g. "...NA Mythical S3C1").
 const CYCLE_LABEL = 'S3C1';
 
-/* Tournaments to pull usage from, as [name, tournament id].
-   The name is read for the region (first word: NA, EMEA, LATAM or APAC) and the tier (Mythical, Legendary, Champion,
-   Elite, Expert, Premier, Ace or Open; trailing numbers like "Ace 1" are ignored), so there's nothing else to tag. */
+/* Tournaments to pull usage from, as [label, tournament id]. Only the id matters: the site loads each tournament's own
+   name from Zygarden ("Battle Frontier: NA Mythical S3C1") and reads the region (NA, EMEA, LATAM, APAC), tier (Mythical,
+   Legendary, Champion, Elite, Expert, Premier, Ace, Open) and cycle from it, so nothing needs tagging. The label is just
+   a reminder for you, and a fallback if a tournament's name can't be loaded. */
 const TOURNAMENTS = [
   ['NA Mythical',     '01a0c414-6877-4556-85b9-9868c7c40a9a'],
   ['EMEA Mythical',   '01a0c435-3ed0-4c3d-b124-589af7944e7a'],
@@ -43,18 +44,19 @@ const TOURNAMENTS = [
   ['EMEA Open 2',     '01a0c43f-3e70-4d15-805c-a40cd68bdc38'],
 ];
 
-/* The five metas, in tab order. Each match-up in a bracket carries its own meta name; the first entry whose `match`
-   fits that name wins, so list the specific cups first. Rename the limited cups here when the new metas are announced
-   (`match` is a regular expression tested against the meta name Zygarden reports).
-   A meta name that matches none of them is listed under "Unassigned metas" on the page instead of being guessed at. */
+/* The five metas, in tab order. Every match-up in a bracket carries its meta's name; `match` is a regular expression tested
+   against it (names as of S3C1: "Pokémon Go Championship Series", "Cauldron Cup (Battle Frontier)", "Master League S3 C1
+   (Battle Frontier)", "Pokémon Go Championship Series - LAIC 2027", "Spectral Cup (Battle Frontier)"). Rename the cups here
+   when the new metas are announced. A meta name that matches none of them is listed under "Unassigned metas" on the page
+   instead of being guessed at. */
 const METAS = [
-  { key: 'gl',  label: 'Great League',  match: /great/i },
-  { key: 'ul',  label: 'Ultra League',  match: /ultra/i },
-  { key: 'ml',  label: 'Master League', match: /master/i },
-  { key: 'cup1', label: 'LAIC',         match: /LAIC/i },
-  { key: 'cup2', label: 'Spectral',     match: /spectral/i },
+  { key: 'gl',   label: 'Great League',  match: /^Pok.mon Go Championship Series\s*$/i },  // exact: the LAIC name starts the same way
+  { key: 'ul',   label: 'Ultra League',  match: /Cauldron/i },                             // the 2500 CP cup
+  { key: 'ml',   label: 'Master League', match: /Master League/i },
+  { key: 'cup1', label: 'LAIC',          match: /LAIC/i },
+  { key: 'cup2', label: 'Spectral',      match: /Spectral/i },
 ];
-// A meta name that matches one of these limited cups is claimed by it before the three leagues are tried.
+// These are checked first, so a name that matches one of them is never claimed by a league above.
 const LIMITED_FIRST = ['cup1', 'cup2'];
 
 const TIERS = ['Mythical', 'Legendary', 'Champion', 'Elite', 'Expert', 'Premier', 'Ace', 'Open'];
