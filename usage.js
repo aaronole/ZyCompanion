@@ -1,39 +1,50 @@
 'use strict';
-/* Meta Usage: usage and winrate for every Pokémon in the current cycle's Battle Frontier brackets,
+/* Meta Usage: usage and winrate for every Pokémon in the current event's Battle Frontier brackets,
    filterable by meta, tier and region. Same counting as the original Python script:
    - a Pokémon "plays" a game when it is on a team in a set that was fully played (sets with 0 or 2 games are skipped)
    - usage = plays / (all games x 2 teams), winrate = wins / plays, score = winrate x ln(plays) */
 
-const USAGE_KEY = 'zc-usage-v2', USAGE_TTL = 30 * 60 * 1000;
-let U = null;               // { t, T: [{tier, region, metas: {key: {denom, mons: {pk: [plays, wins, losses]}}}}], dict, unassigned }
+const USAGE_KEY = 'zc-usage-v3', USAGE_TTL = 30 * 60 * 1000;
+let U = null;               // { t, T: [{tier, region, metas: {slot: {denom, mons: {pk: [plays, wins, losses]}}}}], dict, unassigned, labels, cycle }
 let uLoading = false;
-const uState = { meta: METAS[0].key, tiers: new Set(), regions: new Set(), min: DEFAULT_MIN_GAMES, q: '', sort: 'score', dir: -1, limit: 50 };
+const uState = { meta: '0', tiers: new Set(), regions: new Set(), q: '', sort: 'score', dir: -1, limit: 50 };
 
 const parseRegion = n => REGIONS.find(r => new RegExp('\\b' + r + '\\b', 'i').test(n)) || 'Other';
 const parseTier = n => TIERS.find(t => new RegExp('\\b' + t + '\\b', 'i').test(n)) || 'Other';
 
-function classifyMeta(name) {
-  for (const key of LIMITED_FIRST) {
-    const m = METAS.find(x => x.key === key);
-    if (m && m.match.test(name)) return key;
+/* Find the current event from the community's tournament list (newest first) */
+const eventKey = name => {
+  if (!/battle frontier/i.test(name || '')) return null;
+  const c = standardizeName(name);
+  return c ? c.replace(/-\d+$/, '') : null;   // S3BT-1 and S3BT-2 are one event
+};
+async function discoverEvent() {
+  const usable = it => (it.participantCount || 0) > 0 && (it.round || 0) > 0 && (INCLUDE_TOP_CUTS || !/top\s*cut/i.test(it.name || ''));
+  let key = EVENT_OVERRIDE || null, found = [];
+  for (let page = 1; page <= LIST_PAGES; page++) {
+    const data = await zgJson(`/api/v2/communities/${BF_COMMUNITY}/tournaments?page=${page}&count=50`);
+    const items = data.items || data.tournaments?.items || (Array.isArray(data) ? data : []);
+    if (!key) { const first = items.find(it => usable(it) && eventKey(it.name)); if (first) key = eventKey(first.name); }
+    const mine = key ? items.filter(it => eventKey(it.name) === key && usable(it)) : [];
+    found.push(...mine);
+    if (!items.length || !(data.nextPage) || (found.length && !mine.length)) break;
   }
-  const m = METAS.find(x => !LIMITED_FIRST.includes(x.key) && x.match.test(name));
-  return m ? m.key : null;
+  if (!key || !found.length) throw new Error('no current event found in the tournament list');
+  return { key, items: found };
 }
 
-/* Turn one bracket response into per-meta totals */
-function aggregate(data, dict, unassigned) {
+/* Turn one bracket response into per-meta totals. Metas are matched to the tournament's own teamMetas. */
+function aggregate(data, finder, dict, unassigned) {
   const metas = {};
   for (const round of data.rounds || []) for (const matchup of round.matchups || []) for (const sm of matchup.subMatchups || []) {
     const p1 = sm.participant1, p2 = sm.participant2;
-    const metaName = p1?.meta?.name;
-    if (!metaName || p1?.meta?.cpLimit === undefined || p1?.name == null || p2?.name == null ||
+    if (!p1?.meta || p1?.name == null || p2?.name == null ||
         typeof sm.score1 !== 'number' || typeof sm.score2 !== 'number') continue; // a team was missing a player: result is nonsense
     const games = sm.score1 + sm.score2;
     if (games === 0 || games === 2) continue;                                       // a full match wasn't played
-    const key = classifyMeta(metaName);
-    if (!key) { unassigned[metaName] = (unassigned[metaName] || 0) + games; continue; }
-    const bucket = metas[key] || (metas[key] = { denom: 0, mons: {} });
+    const slot = finder.slot(p1.meta);
+    if (slot < 0) { const n = p1.meta.name || '?'; unassigned[n] = (unassigned[n] || 0) + games; continue; }
+    const bucket = metas[slot] || (metas[slot] = { denom: 0, mons: {} });
     bucket.denom += games * 2;
     for (const [p, wins] of [[p1, sm.score1], [p2, sm.score2]]) {
       for (const m of p.roster || []) {
@@ -50,38 +61,44 @@ function aggregate(data, dict, unassigned) {
 
 async function loadUsage(force) {
   if (uLoading) return;
-  const sig = TOURNAMENTS.map(t => t[1]).join(',');
   if (!force) {
     const c = store.get(USAGE_KEY);
-    if (c && c.sig === sig && Date.now() - c.t < USAGE_TTL) { U = c; return; }
+    if (c && c.T && Date.now() - c.t < USAGE_TTL) { U = c; return; }
   }
   uLoading = true;
-  const dict = {}, unassigned = {}, cycles = {}, T = [], failed = [];
-  let done = 0;
+  const dict = {}, unassigned = {}, T = [], failed = [], votes = [];
   const bar = $('u-bar'), label = $('u-progress');
   $('u-loading').classList.remove('hidden');
-  const queue = TOURNAMENTS.slice();
-  const worker = async () => {
-    while (queue.length) {
-      const [tlabel, id] = queue.shift();
-      try {
-        const base = `/api/v2/community/${BF_COMMUNITY}/tournament/${id}`;
-        // the tournament's own name ("Battle Frontier: NA Mythical S3C1") says its region, tier and cycle
-        const [data, info] = await Promise.all([zgJson(base + '/brackets'), zgJson(base).catch(() => null)]);
-        const name = info?.name || tlabel;
-        const cycle = standardizeName(name);
-        if (cycle && /^S\d+C\d+$/.test(cycle)) cycles[cycle] = (cycles[cycle] || 0) + 1;
-        T.push({ tier: parseTier(name), region: parseRegion(name), metas: aggregate(data, dict, unassigned) });
-      } catch (e) { failed.push(tlabel + (e?.message ? ` (${e.message})` : '')); }
-      done++; bar.style.width = (done / TOURNAMENTS.length * 100) + '%';
-      label.textContent = `Loading brackets… ${done} of ${TOURNAMENTS.length}`;
-    }
-  };
-  await Promise.all(Array.from({ length: 5 }, worker));
+  bar.style.width = '3%'; label.textContent = 'Finding the current event…';
+  let ev = null;
+  try {
+    ev = await discoverEvent();
+    let done = 0;
+    const queue = ev.items.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const it = queue.shift();
+        try {
+          const base = `/api/v2/community/${BF_COMMUNITY}/tournament/${it.id}`;
+          const [data, info] = await Promise.all([zgJson(base + '/brackets'), zgJson(base)]);
+          const finder = metaSlotFinder(info.teamMetas);
+          finder.metas.forEach((m, i) => { if (i >= 3) { const l = limitedLabel(m.name); (votes[i] = votes[i] || {})[l] = (votes[i][l] || 0) + 1; } });
+          const name = it.name || info.name || '';
+          T.push({ tier: parseTier(name), region: parseRegion(name), metas: aggregate(data, finder, dict, unassigned) });
+        } catch (e) { failed.push((it.name || it.id) + (e?.message ? ` (${e.message})` : '')); }
+        done++; bar.style.width = (done / ev.items.length * 100) + '%';
+        label.textContent = `Loading brackets… ${done} of ${ev.items.length}`;
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+  } catch (e) { failed.push(e?.message || 'unknown error'); }
   uLoading = false;
   $('u-loading').classList.add('hidden');
-  const cycle = Object.entries(cycles).sort((a, b) => b[1] - a[1])[0]?.[0] || CYCLE_LABEL;
-  U = { t: Date.now(), sig, T, dict, unassigned, failed, cycle };
+  // tab labels: the three leagues are fixed; each cup takes the name most tournaments gave it
+  const slots = Math.max(3, ...T.flatMap(t => Object.keys(t.metas).map(k => +k + 1)));
+  const labels = Array.from({ length: slots }, (_, i) => i < 3 ? LEAGUE_NAMES[i] :
+    (Object.entries(votes[i] || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || `Meta ${i + 1}`));
+  U = { t: Date.now(), T, dict, unassigned, failed, labels, cycle: ev?.key || '' };
   if (T.length) store.set(USAGE_KEY, U);
 }
 
@@ -106,18 +123,17 @@ function compute() {
 }
 
 const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
-const COLS = [
-  ['name', 'Pokémon', 'l'], ['usage', 'Usage', ''], ['plays', 'Games', ''], ['wl', 'W–L', ''], ['wr', 'Win %', ''], ['score', 'Score', ''],
-];
+const COLS = [['name', 'Pokémon', 'l'], ['usage', 'Usage', ''], ['wl', 'W–L', ''], ['wr', 'Winrate', ''], ['score', 'Score', '']];
 
 function renderUsage() {
   if (!U) return;
   const root = $('u-body');
+  if (!U.labels[+uState.meta]) uState.meta = '0';
   const present = new Set(U.T.map(t => t.tier)), presentR = new Set(U.T.map(t => t.region));
   const tierList = [...TIERS, 'Other'].filter(t => present.has(t)), regionList = [...REGIONS, 'Other'].filter(r => presentR.has(r));
   const { rows, games, tcount } = compute();
   const q = uState.q.trim().toLowerCase();
-  let list = rows.filter(r => r.plays >= uState.min && (!q || r.name.toLowerCase().includes(q)));
+  let list = rows.filter(r => !q || r.name.toLowerCase().includes(q));
   const k = uState.sort, d = uState.dir;
   list.sort((a, b) => {
     const av = k === 'name' ? a.name.toLowerCase() : k === 'wl' ? a.wins : a[k];
@@ -127,29 +143,27 @@ function renderUsage() {
   const shown = list.slice(0, uState.limit);
   const chip = (set, v, attr) => `<button class="chip ${set.has(v) ? 'on' : ''}" data-${attr}="${v}">${v}</button>`;
   const allT = !uState.tiers.size, allR = !uState.regions.size;
-  const isTop = uState.tiers.size === TOP_TIERS.length && TOP_TIERS.every(t => uState.tiers.has(t));
+  const metaBtn = (l, i) => `<button data-meta="${i}" aria-pressed="${String(i) === uState.meta}"><span class="full">${escHtml(l)}</span><span class="abbr">${escHtml(i < 3 ? LEAGUE_ABBR[i] : l)}</span></button>`;
 
   root.innerHTML = `
-    <div class="seg scroll" id="u-meta">${METAS.map(m => `<button data-meta="${m.key}" aria-pressed="${m.key === uState.meta}">${escHtml(m.label)}</button>`).join('')}</div>
+    <div class="seg scroll" id="u-meta">${U.labels.map((l, i) => metaBtn(l, i)).join('')}</div>
     <div class="step-label">Tier</div>
-    <div class="chips"><button class="chip ${allT ? 'on' : ''}" data-tier="*">All</button>${tierList.map(t => chip(uState.tiers, t, 'tier')).join('')}
-      <button class="chip ${isTop ? 'on' : ''}" data-tier="top">Top tiers</button></div>
+    <div class="chips"><button class="chip ${allT ? 'on' : ''}" data-tier="*">All</button>${tierList.map(t => chip(uState.tiers, t, 'tier')).join('')}</div>
     <div class="step-label">Region</div>
     <div class="chips"><button class="chip ${allR ? 'on' : ''}" data-region="*">All</button>${regionList.map(r => chip(uState.regions, r, 'region')).join('')}</div>
     <div class="filters">
       <label>Search<input id="u-q" class="field" type="search" autocomplete="off" placeholder="Pokémon name" value="${escHtml(uState.q)}"></label>
-      <label>Min. games<input id="u-min" class="field" type="number" inputmode="numeric" min="0" value="${uState.min}"></label>
     </div>
-    <p class="caption">${U.cycle || CYCLE_LABEL} · ${games.toLocaleString()} games across ${tcount} tournament${tcount === 1 ? '' : 's'} · ${list.length} Pokémon${list.length ? '' : ' (try lowering Min. games)'}</p>
-    ${tcount ? `<div class="tablewrap"><table class="usage-table"><thead><tr>${COLS.map(([key, label, cls]) =>
-      `<th class="${cls} sortable" data-sort="${key}">${label}${uState.sort === key ? (uState.dir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr></thead><tbody>${
-      shown.map(r => `<tr><td class="l"><span class="mon sm">${spriteImg(r.id, r.shadow, r.dex, r.name + (r.shadow ? ' (Shadow)' : ''))}</span><span class="pname">${escHtml(r.name)}${r.shadow ? ' <i class="shdtag">Shadow</i>' : ''}</span></td>
-        <td>${pct(r.usage)}</td><td>${r.plays}</td><td>${r.wins}–${r.losses}</td>
+    <p class="caption">${escHtml(U.cycle)} · ${games.toLocaleString()} games across ${tcount} tournament${tcount === 1 ? '' : 's'} · ${list.length} Pokémon</p>
+    ${tcount ? `<div class="tablewrap"><table class="usage-table"><colgroup><col><col class="c-pct"><col class="c-wl"><col class="c-pct"><col class="c-sc"></colgroup><thead><tr>${COLS.map(([key, label, cls]) =>
+      `<th class="${cls} sortable ${uState.sort === key ? 'sorted' : ''}" data-sort="${key}">${label}<span class="arr">${uState.sort === key ? (uState.dir < 0 ? ' ▾' : ' ▴') : ''}</span></th>`).join('')}</tr></thead><tbody>${
+      shown.map(r => `<tr><td class="l"><div class="nm"><span class="mon sm">${spriteImg(r.id, r.shadow, r.dex, r.name + (r.shadow ? ' (Shadow)' : ''))}</span><span class="pname">${escHtml(r.name)}${r.shadow ? ' <i class="shdtag">Shadow</i>' : ''}</span></div></td>
+        <td>${pct(r.usage)}</td><td>${r.wins}–${r.losses}</td>
         <td class="${r.wr >= .55 ? 'good' : r.wr <= .45 ? 'bad' : ''}">${pct(r.wr)}</td><td>${r.score.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>
       ${list.length > shown.length ? `<div class="actions"><button class="btn" id="u-more">Show ${Math.min(50, list.length - shown.length)} more</button></div>` : ''}
-      <p class="caption">Score = win % × ln(games), so a Pokémon with a big sample ranks above one with a lucky handful of games. Click a column to sort.</p>`
+      <p class="caption">Score = winrate × ln(games), so a Pokémon with a big sample ranks above one with a lucky handful of games. Click a column to sort.</p>`
       : `<div class="empty">No bracket data for this meta with these filters.</div>`}
-    ${Object.keys(U.unassigned).length ? `<details class="poke"><summary>Unassigned metas</summary><div class="inner"><p class="caption">These meta names didn’t match any of the five metas in config.js, so their games are left out:</p><ul class="plain">${Object.entries(U.unassigned).map(([n, g]) => `<li>${escHtml(n)} (${g} games)</li>`).join('')}</ul></div></details>` : ''}
+    ${Object.keys(U.unassigned).length ? `<details class="poke"><summary>Unassigned metas</summary><div class="inner"><p class="caption">These metas weren’t found in their tournament’s meta list, so their games are left out:</p><ul class="plain">${Object.entries(U.unassigned).map(([n, g]) => `<li>${escHtml(n)} (${g} games)</li>`).join('')}</ul></div></details>` : ''}
     ${U.failed?.length ? `<div class="msg warn">Couldn’t load: ${U.failed.map(escHtml).join('; ')}. Those tournaments are missing from the numbers.</div>` : ''}
     <div class="actions"><button class="linkbtn" id="u-refresh">Refresh data</button><span class="caption">Updated ${new Date(U.t).toLocaleString()}</span></div>`;
 }
@@ -160,7 +174,6 @@ $('u-body').addEventListener('click', e => {
   if (ds.meta) uState.meta = ds.meta;
   else if (ds.tier) {
     if (ds.tier === '*') uState.tiers.clear();
-    else if (ds.tier === 'top') uState.tiers = new Set(TOP_TIERS);
     else uState.tiers.has(ds.tier) ? uState.tiers.delete(ds.tier) : uState.tiers.add(ds.tier);
   } else if (ds.region) {
     if (ds.region === '*') uState.regions.clear();
@@ -175,7 +188,6 @@ $('u-body').addEventListener('click', e => {
 });
 $('u-body').addEventListener('input', e => {
   if (e.target.id === 'u-q') { uState.q = e.target.value; uState.limit = 50; renderKeepFocus('u-q'); }
-  if (e.target.id === 'u-min') { uState.min = Math.max(0, parseInt(e.target.value, 10) || 0); uState.limit = 50; renderKeepFocus('u-min'); }
 });
 function renderKeepFocus(id) {
   const pos = $(id).selectionStart; renderUsage();
