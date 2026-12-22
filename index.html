@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-app="zc">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ZyCom(panion)</title>
+<meta name="description" content="Battle Frontier player history and meta usage from Zygarden">
+<meta name="theme-color" content="#e2f6f0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ZyCom(panion)">
+<link rel="icon" type="image/png" href="ball.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script>if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");try{var t=localStorage.getItem("zc-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<div class="page">
+  <button class="corner" id="theme" type="button" aria-label="Appearance" title="Appearance">◐</button>
+  <header class="top">
+    <a class="brand" href="./"><img src="ball.png" alt="" width="34" height="34"><span>ZyCom(panion)</span></a>
+    <p class="tag">Battle Frontier tools for Zygarden</p>
+    <div class="seg" id="tabs">
+      <button id="seg-history" type="button" aria-pressed="true">Player History</button>
+      <button id="seg-usage" type="button" aria-pressed="false">Meta Usage</button>
+    </div>
+  </header>
+
+  <!-- Player history -->
+  <section id="tab-history">
+    <form id="h-form" class="searchrow" autocomplete="off">
+      <input id="h-query" class="field" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Enter a trainer name and press Enter" aria-label="Trainer name">
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <div id="h-status"></div>
+    <div id="h-pick"></div>
+    <div id="h-out"></div>
+  </section>
+
+  <!-- Meta usage -->
+  <section id="tab-usage" class="hidden">
+    <div id="u-loading" class="hidden"><div class="progress"><div id="u-bar"></div></div><p class="progress-label" id="u-progress">Loading brackets…</p></div>
+    <div id="u-error" class="msg warn hidden"></div>
+    <div id="u-body"></div>
+  </section>
+</div>
+
+<script src="config.js?v=1"></script>
+<script src="sprites.js?v=1"></script>
+<script src="common.js?v=1"></script>
+<script src="spritekit.js?v=1"></script>
+<script src="history.js?v=1"></script>
+<script src="usage.js?v=1"></script>
+<script>
+(function () {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('history/')) { showTab('history'); const n = h.slice(8); $('h-query').value = n; searchTrainer(n); }
+  else if (h === 'usage' || h === 'history') showTab(h);
+  else showTab(store.raw(TAB_KEY) === 'usage' ? 'usage' : 'history');
+})();
+</script>
+</body>
+</html>
