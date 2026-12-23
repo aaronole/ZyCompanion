@@ -163,8 +163,9 @@ async function showTrainer(trainer) {
   if (!rows.length) { hMsg(`No Battle Frontier history found for ${escHtml(trainer.name)}.`); return; }
   hout.innerHTML = `
     <div class="result-line"><h2>${escHtml(trainer.name)}</h2><h2 class="wr">${escHtml(winrateText(rows))}</h2></div>
-    <div class="tablewrap">${tableHtml(rows)}</div>
-    <div class="actions"><button class="btn" id="h-csv">Download as CSV</button></div>
+    <div id="h-hist"><div class="tablewrap">${tableHtml(rows)}</div>
+    <div class="actions"><button class="btn" id="h-csv">Download as CSV</button></div></div>
+    <div id="h-trends" class="hidden"></div>
     ${excluded.length ? `<details class="poke"><summary>Excluded events</summary><div class="inner"><p class="caption">These have “Battle Frontier” in the name but aren’t a cycle, Battle Tower, or Worlds:</p><ul class="plain">${excluded.map(n => `<li>${escHtml(n)}</li>`).join('')}</ul></div></details>` : ''}`;
   $('h-csv').onclick = () => {
     const a = document.createElement('a');
@@ -173,6 +174,28 @@ async function showTrainer(trainer) {
   };
   history.replaceState(null, '', '#history/' + encodeURIComponent(trainer.name));
   fillMetas(trainer, rows, my);
+  setupTrends(rows, my);
+}
+
+/* View Trends button: only for a trainer who has finished round 3 of the current event (Week 4 or later) */
+async function setupTrends(rows, my) {
+  let key;
+  try { key = (await discoverEvent()).key; } catch (e) { return; }
+  if (my !== hToken) return;
+  const cur = currentEventRows(rows, key);
+  if (!trendsEligible(cur)) return;
+  const line = hout.querySelector('.result-line'); if (!line) return;
+  const btn = document.createElement('button');
+  btn.className = 'btn sm trends-btn'; btn.textContent = 'View Trends'; btn.setAttribute('aria-pressed', 'false');
+  line.insertBefore(btn, line.querySelector('.wr'));
+  btn.onclick = () => {
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', on);
+    btn.textContent = on ? 'Hide Trends' : 'View Trends';
+    const tr = $('h-trends');
+    if (on && !tr.innerHTML) tr.innerHTML = trendsHtml(cur, key);
+    $('h-hist').classList.toggle('hidden', on); tr.classList.toggle('hidden', !on);
+  };
 }
 
 $('h-form').addEventListener('submit', e => { e.preventDefault(); searchTrainer(hq.value); hq.blur(); });
