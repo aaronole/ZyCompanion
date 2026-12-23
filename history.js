@@ -177,8 +177,8 @@ async function showTrainer(trainer) {
   setupTrends(trainer, rows, my);
 }
 
-/* View Trends button: only for a trainer who has finished round 3 of the current event (Week 4 or later).
-   If they played more than one meta in that event, a picker chooses which meta's rounds and trends to show. */
+/* View Trends button: for any trainer with a finished round in the current event.
+   A meta picker at the top chooses which meta's rounds and trends to show (a single option if they only played one). */
 async function ensureMetas(trainer, cur) {
   const need = [...new Set(cur.filter(r => !r.meta).map(r => r.tid))].filter(Boolean);
   await Promise.all(need.map(async tid => {
@@ -193,7 +193,7 @@ async function setupTrends(trainer, rows, my) {
   try { key = (await discoverEvent()).key; } catch (e) { return; }
   if (my !== hToken) return;
   const cur = currentEventRows(rows, key);
-  if (!trendsEligible(cur)) return;
+  if (!cur.length) return;   // nothing finished in the current event yet
   const line = hout.querySelector('.result-line'); if (!line) return;
   const btn = document.createElement('button');
   btn.className = 'btn sm trends-btn'; btn.textContent = 'View Trends'; btn.setAttribute('aria-pressed', 'false');
@@ -202,12 +202,12 @@ async function setupTrends(trainer, rows, my) {
   let sel = null, ready = false;
   const render = () => {
     const metas = [...new Map(cur.filter(r => r.meta).map(r => [r.meta, r.metaSlot])).entries()].sort((a, b) => a[1] - b[1]);
-    const multi = metas.length > 1;
-    if (multi && !metas.some(m => m[0] === sel)) sel = [...cur].reverse().find(r => r.meta)?.meta;   // start on the latest round's meta
-    const shown = multi ? cur.filter(r => r.meta === sel) : cur;
-    const picker = multi ? `<div class="seg scroll tr-picker">${metas.map(([name, slot]) =>
+    const multi = metas.length > 1, hasMeta = metas.length > 0;
+    if (hasMeta && !metas.some(m => m[0] === sel)) sel = [...cur].reverse().find(r => r.meta)?.meta;   // start on the latest round's meta
+    const shown = hasMeta ? cur.filter(r => r.meta === sel) : cur;
+    const picker = hasMeta ? `<div class="seg scroll tr-picker">${metas.map(([name, slot]) =>
       `<button data-trmeta="${escHtml(name)}" aria-pressed="${name === sel}"><span class="full">${escHtml(name)}</span><span class="abbr">${escHtml(slot < 3 ? LEAGUE_ABBR[slot] : name)}</span></button>`).join('')}</div>` : '';
-    tr.innerHTML = picker + trendsHtml(shown, key, multi ? sel : '');
+    tr.innerHTML = picker + trendsHtml(shown, key, hasMeta ? sel : '');
   };
   tr.onclick = e => { const b = e.target.closest('[data-trmeta]'); if (b) { sel = b.dataset.trmeta; render(); } };
   btn.onclick = async () => {
