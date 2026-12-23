@@ -130,7 +130,7 @@ td.sprite { padding: 2px; }
 .mon.sm { width: 36px; max-width: 36px; margin: 0; flex: none; }
 .metacol { white-space: normal; font-size: 13px; }
 .pname { font-weight: 700; white-space: normal; overflow-wrap: break-word; }
-.shdtag { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fff; background: #8b3fd0; border-radius: 6px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; }
+.shdtag { display: inline-block; white-space: nowrap; line-height: 1.3; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fff; background: #8b3fd0; border-radius: 6px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; }
 td.good { color: var(--win); font-weight: 700; }
 td.bad { color: var(--lose); font-weight: 700; }
 
@@ -161,7 +161,7 @@ td.bad { color: var(--lose); font-weight: 700; }
   .nm { gap: 4px; }
   .mon.sm { width: 27px; max-width: 27px; }
   .pname { font-size: 11.5px; }
-  .shdtag { display: table; margin: 2px 0 0; font-size: 8px; padding: 1px 4px; }
+  .shdtag { display: block; width: -webkit-fit-content; width: fit-content; white-space: nowrap; margin: 2px 0 0; font-size: 9px; line-height: 1.3; padding: 1px 5px; }
   /* meta toggle: GL / UL / ML so all five fit without scrolling */
   .seg .full { display: none; }
   .seg .abbr { display: inline; }
