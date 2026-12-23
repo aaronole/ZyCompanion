@@ -26,13 +26,15 @@ function analyzeTrends(cur) {
     }
   }
   const avg = total.w + total.l ? total.w / (total.w + total.l) : 0, n = cur.length;
+  const winRounds = cur.filter(r => r.wins > r.losses).length, lossRounds = cur.filter(r => r.wins < r.losses).length;
   const tiles = [];
   for (const s of mons.values()) {
     const wr = s.w + s.l ? s.w / (s.w + s.l) : 0, rec = `${s.w}–${s.l}`;
     const used = s.rounds >= TREND_BROUGHT ? (s.rounds === n ? 'brought every round' : `brought ${s.rounds} times`) : null;
     const pos = [], neg = [];
-    if (s.rounds >= TREND_MIN_ROUNDS && s.rw === s.rounds) pos.push('exclusively winning');
-    if (s.rounds >= TREND_MIN_ROUNDS && s.rl === s.rounds) neg.push('exclusively losing');
+    // exclusive = on EVERY winning team and on NO losing team (or the reverse)
+    if (s.rounds >= TREND_MIN_ROUNDS && s.rw === winRounds && s.rl === 0) pos.push('exclusively winning');
+    if (s.rounds >= TREND_MIN_ROUNDS && s.rl === lossRounds && s.rw === 0) neg.push('exclusively losing');
     if (s.rounds >= TREND_MIN_ROUNDS && wr - avg >= TREND_WINRATE_GAP - 1e-9) pos.push(`${(wr * 100).toFixed(1)}% winrate (${rec})`);
     if (s.rounds >= TREND_MIN_ROUNDS && avg - wr >= TREND_WINRATE_GAP - 1e-9) neg.push(`${(wr * 100).toFixed(1)}% winrate (${rec})`);
     // "brought" is neutral: it rides with the green tile, or the red one when that is the only tile
@@ -44,7 +46,7 @@ function analyzeTrends(cur) {
   return { tiles, avg, total };
 }
 
-function trendsHtml(cur, key) {
+function trendsHtml(cur, key, metaName) {
   const { tiles, avg } = analyzeTrends(cur);
   const multi = new Set(cur.map(r => r.tid)).size > 1;
   const nm = m => escHtml(m.name + (m.shadow ? ' (Shadow)' : ''));
@@ -54,7 +56,7 @@ function trendsHtml(cur, key) {
       <div class="tr-grid">${r.team.map(m => `<div class="tr-mon"><div class="mon">${spriteImg(m.id, m.shadow, m.dex, m.name + (m.shadow ? ' (Shadow)' : ''))}</div><span>${nm(m)}</span></div>`).join('')}</div></div>`;
   }).join('');
   const tileHtml = tiles.map(t => `<div class="tr-tile ${t.kind}"><div class="mon">${spriteImg(t.m.id, t.m.shadow, t.m.dex, t.m.name)}</div><b>${nm(t.m)}</b>${t.lines.map(l => `<small>${escHtml(l)}</small>`).join('')}</div>`).join('');
-  return `<div class="step-label">Team history · ${escHtml(key)}</div>${cards}
+  return `<div class="step-label">Team history · ${escHtml(key)}${metaName ? ' · ' + escHtml(metaName) : ''}</div>${cards}
     <div class="step-label">Trends <span class="tr-avg">· overall game winrate ${(avg * 100).toFixed(1)}%</span></div>
     ${tiles.length ? `<div class="tr-tiles">${tileHtml}</div>` : '<p class="caption">No notable trends found.</p>'}`;
 }
