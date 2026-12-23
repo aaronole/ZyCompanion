@@ -94,7 +94,7 @@ async function metasForTournament(tid, tenant, trainerId) {
     for (const p of [sm.participant1, sm.participant2]) {
       if (!p || p.id !== trainerId || out[rd.round] !== undefined) continue;
       const slot = finder.slot(p.meta);
-      if (slot >= 0) out[rd.round] = metaLabel(slot, finder.metas[slot].name);
+      if (slot >= 0) out[rd.round] = { label: metaLabel(slot, finder.metas[slot].name), slot };
     }
   return out;
 }
@@ -110,7 +110,7 @@ async function fillMetas(trainer, rows, my) {
         const byRound = await metasForTournament(tid, sample.tenant, trainer.id);
         if (my !== hToken) return;
         for (const r of rows) if (r.tid === tid && byRound[r.round]) {
-          r.meta = byRound[r.round];
+          r.meta = byRound[r.round].label; r.metaSlot = byRound[r.round].slot;
           const cell = hout.querySelector(`td.metacol[data-tid="${tid}"][data-r="${r.round}"]`);
           if (cell) cell.textContent = r.meta;
         }
@@ -174,11 +174,21 @@ async function showTrainer(trainer) {
   };
   history.replaceState(null, '', '#history/' + encodeURIComponent(trainer.name));
   fillMetas(trainer, rows, my);
-  setupTrends(rows, my);
+  setupTrends(trainer, rows, my);
 }
 
-/* View Trends button: only for a trainer who has finished round 3 of the current event (Week 4 or later) */
-async function setupTrends(rows, my) {
+/* View Trends button: only for a trainer who has finished round 3 of the current event (Week 4 or later).
+   If they played more than one meta in that event, a picker chooses which meta's rounds and trends to show. */
+async function ensureMetas(trainer, cur) {
+  const need = [...new Set(cur.filter(r => !r.meta).map(r => r.tid))].filter(Boolean);
+  await Promise.all(need.map(async tid => {
+    try {
+      const byRound = await metasForTournament(tid, cur.find(r => r.tid === tid).tenant, trainer.id);
+      for (const r of cur) if (r.tid === tid && byRound[r.round]) { r.meta = byRound[r.round].label; r.metaSlot = byRound[r.round].slot; }
+    } catch (e) { /* no meta info: the trainer's rounds are shown together */ }
+  }));
+}
+async function setupTrends(trainer, rows, my) {
   let key;
   try { key = (await discoverEvent()).key; } catch (e) { return; }
   if (my !== hToken) return;
@@ -188,13 +198,30 @@ async function setupTrends(rows, my) {
   const btn = document.createElement('button');
   btn.className = 'btn sm trends-btn'; btn.textContent = 'View Trends'; btn.setAttribute('aria-pressed', 'false');
   line.insertBefore(btn, line.querySelector('.wr'));
-  btn.onclick = () => {
+  const tr = $('h-trends');
+  let sel = null, ready = false;
+  const render = () => {
+    const metas = [...new Map(cur.filter(r => r.meta).map(r => [r.meta, r.metaSlot])).entries()].sort((a, b) => a[1] - b[1]);
+    const multi = metas.length > 1;
+    if (multi && !metas.some(m => m[0] === sel)) sel = [...cur].reverse().find(r => r.meta)?.meta;   // start on the latest round's meta
+    const shown = multi ? cur.filter(r => r.meta === sel) : cur;
+    const picker = multi ? `<div class="seg scroll tr-picker">${metas.map(([name, slot]) =>
+      `<button data-trmeta="${escHtml(name)}" aria-pressed="${name === sel}"><span class="full">${escHtml(name)}</span><span class="abbr">${escHtml(slot < 3 ? LEAGUE_ABBR[slot] : name)}</span></button>`).join('')}</div>` : '';
+    tr.innerHTML = picker + trendsHtml(shown, key, multi ? sel : '');
+  };
+  tr.onclick = e => { const b = e.target.closest('[data-trmeta]'); if (b) { sel = b.dataset.trmeta; render(); } };
+  btn.onclick = async () => {
     const on = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', on);
     btn.textContent = on ? 'Hide Trends' : 'View Trends';
-    const tr = $('h-trends');
-    if (on && !tr.innerHTML) tr.innerHTML = trendsHtml(cur, key);
     $('h-hist').classList.toggle('hidden', on); tr.classList.toggle('hidden', !on);
+    if (on && !ready) {
+      tr.innerHTML = '<p class="caption">Loading…</p>';
+      await ensureMetas(trainer, cur);
+      if (my !== hToken) return;
+      ready = true;
+    }
+    if (on) render();
   };
 }
 
