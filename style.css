@@ -168,3 +168,4 @@ td.bad { color: var(--lose); font-weight: 700; }
   .seg.scroll { max-width: 100%; }
   .seg.scroll button { padding: 8px 11px; font-size: 13px; }
 }
+.tr-picker { margin: 6px auto 0; }
