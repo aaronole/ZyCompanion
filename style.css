@@ -94,6 +94,14 @@ td.sprite { padding: 2px; }
 .spr.shd-d { --haze: drop-shadow(0 0 3px #c026d3) drop-shadow(0 0 7px #7e22ce) drop-shadow(0 0 12px #6b21a8b0); }
 .spr.shd { filter: var(--haze); }
 
+/* single tournament */
+.t-chips { justify-content: center; margin-top: 10px; }
+#t-list .step-label { max-width: 600px; margin-left: auto; margin-right: auto; }
+.pick small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.t-back { margin-top: 14px; }
+.t-name { font-size: 20px; line-height: 1.25; margin: 10px 0 0; text-align: center; }
+#t-view > .caption { text-align: center; }
+
 /* view trends */
 #h-trends { max-width: 900px; margin: 0 auto; }
 .tr-card { background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; padding: 10px 12px 12px; margin-bottom: 12px; }
@@ -135,6 +143,7 @@ td.good { color: var(--win); font-weight: 700; }
 td.bad { color: var(--lose); font-weight: 700; }
 
 @media (max-width: 600px) {
+  .top .seg button { padding: 8px 8px; font-size: 12.5px; }
   .result-line .trends-btn { order: 3; flex: 0 0 100%; margin-top: 10px; }
   /* compact trends on phones: one line per team (sprites only), notable tiles 3 across */
   .tr-card { padding: 6px 8px 8px; border-radius: 14px; margin-bottom: 8px; }
