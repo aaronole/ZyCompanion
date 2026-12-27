@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");try{var t=localStorage.getItem("zc-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="page">
@@ -25,6 +25,7 @@
     <div class="seg" id="tabs">
       <button id="seg-history" type="button" aria-pressed="true">Player History</button>
       <button id="seg-usage" type="button" aria-pressed="false">Meta Usage</button>
+      <button id="seg-tournament" type="button" aria-pressed="false">Single Tournament</button>
     </div>
   </header>
 
@@ -45,22 +46,35 @@
     <div id="u-error" class="msg warn hidden"></div>
     <div id="u-body"></div>
   </section>
+
+  <!-- Single tournament -->
+  <section id="tab-tournament" class="hidden">
+    <form id="t-form" class="searchrow" autocomplete="off">
+      <input id="t-query" class="field" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Search tournaments by name" aria-label="Tournament name">
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <div class="chips t-chips" id="t-chips"></div>
+    <div id="t-status"></div>
+    <div id="t-list"></div>
+    <div id="t-view"></div>
+  </section>
 </div>
 
-<script src="config.js?v=4"></script>
-<script src="sprites.js?v=4"></script>
-<script src="common.js?v=4"></script>
-<script src="spritekit.js?v=4"></script>
-<script src="metas.js?v=4"></script>
-<script src="trends.js?v=4"></script>
-<script src="history.js?v=4"></script>
-<script src="usage.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="sprites.js?v=5"></script>
+<script src="common.js?v=5"></script>
+<script src="spritekit.js?v=5"></script>
+<script src="metas.js?v=5"></script>
+<script src="trends.js?v=5"></script>
+<script src="history.js?v=5"></script>
+<script src="usage.js?v=5"></script>
+<script src="tournament.js?v=5"></script>
 <script>
 (function () {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h.startsWith('history/')) { showTab('history'); const n = h.slice(8); $('h-query').value = n; searchTrainer(n); }
-  else if (h === 'usage' || h === 'history') showTab(h);
-  else showTab(store.raw(TAB_KEY) === 'usage' ? 'usage' : 'history');
+  else if (['usage', 'history', 'tournament'].includes(h)) showTab(h);
+  else showTab(['usage', 'tournament'].includes(store.raw(TAB_KEY)) ? store.raw(TAB_KEY) : 'history');
 })();
 </script>
 </body>
