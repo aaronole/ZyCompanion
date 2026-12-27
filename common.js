@@ -41,7 +41,7 @@ applyTheme();
 /* ---------- tabs ---------- */
 const TAB_KEY = 'zc-tab';
 function showTab(name) {
-  for (const t of ['history', 'usage']) {
+  for (const t of ['history', 'usage', 'tournament']) {
     $('tab-' + t).classList.toggle('hidden', t !== name);
     $('seg-' + t).setAttribute('aria-pressed', String(t === name));
   }
@@ -51,3 +51,4 @@ function showTab(name) {
 }
 $('seg-history').addEventListener('click', () => showTab('history'));
 $('seg-usage').addEventListener('click', () => showTab('usage'));
+$('seg-tournament').addEventListener('click', () => showTab('tournament'));
