@@ -4,7 +4,7 @@
    - a Pokémon "plays" a game when it is on a team in a set that was fully played (sets with 0 or 2 games are skipped)
    - usage = plays / (all games x 2 teams), winrate = wins / plays, score = winrate x ln(plays) */
 
-const USAGE_KEY = 'zc-usage-v3', USAGE_TTL = 30 * 60 * 1000;
+const USAGE_KEY = 'zc-usage-v4', USAGE_TTL = 30 * 60 * 1000;
 let U = null;               // { t, T: [{tier, region, metas: {slot: {denom, mons: {pk: [plays, wins, losses]}}}}], dict, unassigned, labels, cycle }
 let uLoading = false;
 const uState = { meta: '0', tiers: new Set(), regions: new Set(), q: '', sort: 'score', dir: -1, limit: 50 };
@@ -50,7 +50,7 @@ function aggregate(data, finder, dict, unassigned) {
       for (const m of p.roster || []) {
         const id = m.id || String(m.name).toLowerCase().replace(/[^a-z0-9]+/g, '_');
         const pk = id + (m.isShadow ? '|s' : '');
-        if (!dict[pk]) dict[pk] = { id, name: m.name, shadow: !!m.isShadow, dex: m.dexNumber };
+        if (!dict[pk]) dict[pk] = { id, name: m.name, shadow: !!m.isShadow, dex: m.dexEntry ?? m.dexNumber };
         const c = bucket.mons[pk] || (bucket.mons[pk] = [0, 0, 0]);
         c[0] += games; c[1] += wins; c[2] += games - wins;
       }
@@ -125,6 +125,21 @@ function compute() {
 const pct = (x, d = 1) => (x * 100).toFixed(d) + '%';
 const COLS = [['name', 'Pokémon', 'l'], ['usage', 'Usage', ''], ['wl', 'W–L', ''], ['wr', 'Winrate', ''], ['score', 'Score', '']];
 
+function sortRows(list, k, d) {
+  return list.sort((a, b) => {
+    const av = k === 'name' ? a.name.toLowerCase() : k === 'wl' ? a.wins : a[k];
+    const bv = k === 'name' ? b.name.toLowerCase() : k === 'wl' ? b.wins : b[k];
+    return (av < bv ? -1 : av > bv ? 1 : 0) * d || b.plays - a.plays;
+  });
+}
+function usageTableHtml(shown, sort, dir) {
+  return `<div class="tablewrap"><table class="usage-table"><colgroup><col><col class="c-pct"><col class="c-wl"><col class="c-pct"><col class="c-sc"></colgroup><thead><tr>${COLS.map(([key, label, cls]) =>
+    `<th class="${cls} sortable ${sort === key ? 'sorted' : ''}" data-sort="${key}">${label}<span class="arr">${sort === key ? (dir < 0 ? ' ▾' : ' ▴') : ''}</span></th>`).join('')}</tr></thead><tbody>${
+    shown.map(r => `<tr><td class="l"><div class="nm"><span class="mon sm">${spriteImg(r.id, r.shadow, r.dex, r.name + (r.shadow ? ' (Shadow)' : ''))}</span><span class="pname">${escHtml(r.name)}${r.shadow ? ' <i class="shdtag">Shadow</i>' : ''}</span></div></td>
+      <td>${pct(r.usage)}</td><td>${r.wins}–${r.losses}</td>
+      <td class="${r.wr >= .55 ? 'good' : r.wr <= .45 ? 'bad' : ''}">${pct(r.wr)}</td><td>${r.score.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
 function renderUsage() {
   if (!U) return;
   const root = $('u-body');
@@ -134,12 +149,7 @@ function renderUsage() {
   const { rows, games, tcount } = compute();
   const q = uState.q.trim().toLowerCase();
   let list = rows.filter(r => !q || r.name.toLowerCase().includes(q));
-  const k = uState.sort, d = uState.dir;
-  list.sort((a, b) => {
-    const av = k === 'name' ? a.name.toLowerCase() : k === 'wl' ? a.wins : a[k];
-    const bv = k === 'name' ? b.name.toLowerCase() : k === 'wl' ? b.wins : b[k];
-    return (av < bv ? -1 : av > bv ? 1 : 0) * d || b.plays - a.plays;
-  });
+  sortRows(list, uState.sort, uState.dir);
   const shown = list.slice(0, uState.limit);
   const chip = (set, v, attr) => `<button class="chip ${set.has(v) ? 'on' : ''}" data-${attr}="${v}">${v}</button>`;
   const allT = !uState.tiers.size, allR = !uState.regions.size;
@@ -155,11 +165,7 @@ function renderUsage() {
       <label>Search<input id="u-q" class="field" type="search" autocomplete="off" placeholder="Pokémon name" value="${escHtml(uState.q)}"></label>
     </div>
     <p class="caption">${escHtml(U.cycle)} · ${games.toLocaleString()} games across ${tcount} tournament${tcount === 1 ? '' : 's'} · ${list.length} Pokémon</p>
-    ${tcount ? `<div class="tablewrap"><table class="usage-table"><colgroup><col><col class="c-pct"><col class="c-wl"><col class="c-pct"><col class="c-sc"></colgroup><thead><tr>${COLS.map(([key, label, cls]) =>
-      `<th class="${cls} sortable ${uState.sort === key ? 'sorted' : ''}" data-sort="${key}">${label}<span class="arr">${uState.sort === key ? (uState.dir < 0 ? ' ▾' : ' ▴') : ''}</span></th>`).join('')}</tr></thead><tbody>${
-      shown.map(r => `<tr><td class="l"><div class="nm"><span class="mon sm">${spriteImg(r.id, r.shadow, r.dex, r.name + (r.shadow ? ' (Shadow)' : ''))}</span><span class="pname">${escHtml(r.name)}${r.shadow ? ' <i class="shdtag">Shadow</i>' : ''}</span></div></td>
-        <td>${pct(r.usage)}</td><td>${r.wins}–${r.losses}</td>
-        <td class="${r.wr >= .55 ? 'good' : r.wr <= .45 ? 'bad' : ''}">${pct(r.wr)}</td><td>${r.score.toFixed(2)}</td></tr>`).join('')}</tbody></table></div>
+    ${tcount ? `${usageTableHtml(shown, uState.sort, uState.dir)}
       ${list.length > shown.length ? `<div class="actions"><button class="btn" id="u-more">Show ${Math.min(50, list.length - shown.length)} more</button></div>` : ''}
       <p class="caption">Score = winrate × ln(games), so a Pokémon with a big sample ranks above one with a lucky handful of games. Click a column to sort.</p>`
       : `<div class="empty">No bracket data for this meta with these filters.</div>`}
