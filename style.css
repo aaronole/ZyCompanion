@@ -94,13 +94,15 @@ td.sprite { padding: 2px; }
 .spr.shd-d { --haze: drop-shadow(0 0 3px #c026d3) drop-shadow(0 0 7px #7e22ce) drop-shadow(0 0 12px #6b21a8b0); }
 .spr.shd { filter: var(--haze); }
 
-/* single tournament */
-.t-chips { justify-content: center; margin-top: 10px; }
+/* other metas */
 #t-list .step-label { max-width: 600px; margin-left: auto; margin-right: auto; }
 .pick small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .t-back { margin-top: 14px; }
 .t-name { font-size: 20px; line-height: 1.25; margin: 10px 0 0; text-align: center; }
 #t-view > .caption { text-align: center; }
+
+.fm-find { display: block; width: 100%; max-width: 28rem; margin-bottom: 10px; }
+.fm-chips .chip .n { margin-left: 6px; font-weight: 600; opacity: .7; }
 
 /* view trends */
 #h-trends { max-width: 900px; margin: 0 auto; }
