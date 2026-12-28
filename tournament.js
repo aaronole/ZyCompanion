@@ -9,7 +9,7 @@ const T_STATUSES = [
   ['Completed', ['complete']],
 ];
 const T_PAGE = 20;
-const tSearch = { q: '', on: new Set(T_STATUSES.map(s => s[0])), items: [], page: 0, pages: 0, total: 0, token: 0 };
+const tSearch = { q: '', items: [], page: 0, pages: 0, total: 0, token: 0 };
 let tView = null, tToken = 0;      // the open tournament
 
 const statusGroup = s => T_STATUSES.find(g => g[1].includes(s))?.[0] || s || '';
@@ -19,7 +19,7 @@ const tStatus = html => { $('t-status').innerHTML = html; };
 /* ---------- search ---------- */
 function searchPath(page) {
   const q = tSearch.q.replace(/[(),|]/g, ' ').replace(/\s+/g, ' ').trim();   // these would break Zygarden's filter syntax
-  const status = T_STATUSES.filter(g => tSearch.on.has(g[0])).flatMap(g => g[1]).map(s => 'status=' + s).join('|');
+  const status = T_STATUSES.flatMap(g => g[1]).map(s => 'status=' + s).join('|');
   const filter = [q ? 'name=*' + q : '', `(${status})`].filter(Boolean).join(',');
   return `/api/v2/tournaments?filter=${encodeURIComponent(filter).replace(/\*/g, '%2A')}&page=${page}&count=${T_PAGE}`;
 }
@@ -27,7 +27,6 @@ function searchPath(page) {
 async function runSearch(more) {
   const my = ++tSearch.token;
   if (!more) { tSearch.items = []; tSearch.page = 0; closeTournament(); }
-  if (!tSearch.on.size) { $('t-list').innerHTML = ''; tStatus('<div class="msg info">Pick at least one status.</div>'); return; }
   tStatus('<p class="caption">Searching…</p>');
   try {
     const path = searchPath(tSearch.page + 1);
@@ -141,13 +140,6 @@ function renderTournament() {
 
 /* ---------- events ---------- */
 $('t-form').addEventListener('submit', e => { e.preventDefault(); tSearch.q = $('t-query').value; $('t-query').blur(); runSearch(false); });
-$('t-chips').addEventListener('click', e => {
-  const c = e.target.closest('[data-status]'); if (!c) return;
-  const s = c.dataset.status;
-  tSearch.on.has(s) ? tSearch.on.delete(s) : tSearch.on.add(s);
-  c.classList.toggle('on', tSearch.on.has(s)); c.setAttribute('aria-pressed', tSearch.on.has(s));
-  if (tSearch.page || tSearch.q) { tSearch.q = $('t-query').value; runSearch(false); }
-});
 $('t-list').addEventListener('click', e => {
   if (e.target.closest('#t-more')) { runSearch(true); return; }
   const p = e.target.closest('[data-i]'); if (p) openTournament(tSearch.items[+p.dataset.i]);
@@ -170,4 +162,10 @@ $('t-view').addEventListener('input', e => {
   const el = $('t-q'); el.focus(); try { el.setSelectionRange(pos, pos); } catch {}
 });
 
-$('t-chips').innerHTML = T_STATUSES.map(([s]) => `<button type="button" class="chip on" data-status="${s}" aria-pressed="true">${s}</button>`).join('');
+/* Other Metas sub-pages */
+$('o-sub').addEventListener('click', e => {
+  const b = e.target.closest('[data-sub]'); if (!b) return;
+  for (const x of $('o-sub').children) x.setAttribute('aria-pressed', String(x === b));
+  for (const s of ['single', 'full']) $('o-' + s).classList.toggle('hidden', s !== b.dataset.sub);
+  if (b.dataset.sub === 'full') loadFullMeta();
+});
