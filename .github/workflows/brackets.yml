@@ -1,0 +1,33 @@
+name: Save brackets
+
+on:
+  workflow_dispatch:            # the "Run workflow" button
+  schedule:
+    - cron: "17 12 * * 2"       # Tuesdays, 12:17 UTC
+
+permissions:
+  contents: write               # commit the saved file
+  pages: write                  # ask GitHub Pages to republish
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -u tools/build_brackets.py
+      - name: Commit if anything changed
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add brackets/history.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Update saved brackets"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Republish the site
+        if: steps.commit.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
