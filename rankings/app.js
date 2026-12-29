@@ -13,7 +13,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 let DATA = null;                                            // {sets, names, games, failed, events, older}
 let RESULT = null;                                          // {offsets, movers, test}
-const ui = { score: 'game', mode: 'tiered', min: 10, q: '', limit: 100 };
+const ui = { mode: 'tiered', min: 10, q: '', limit: 100 };
 
 async function getJson(path) {
   for (let attempt = 0; ; attempt++) {
@@ -145,13 +145,36 @@ async function findOlder(listed, cache, got, failed) {
   return Object.values(old.items);
 }
 
+/* brackets/history.json holds finished tournaments, saved by tools/build_brackets.py. null if there isn't one. */
+async function loadSaved() {
+  try {
+    const r = await fetch('../brackets/history.json', { cache: 'no-cache' });
+    if (!r.ok) return null;
+    const d = await r.json(), sets = {};
+    const items = d.tournaments.map(t => {
+      const names = {};
+      sets[t.id] = {
+        names,
+        sets: t.sets.map(([a, b, ...rest]) => {
+          const [idA, nameA] = d.players[a], [idB, nameB] = d.players[b];
+          names[idA] = nameA; names[idB] = nameB;
+          return [idA, idB, ...rest];
+        }),
+      };
+      return t;
+    });
+    return { items, sets, updated: d.updated };
+  } catch { return null; }
+}
+
 async function load() {
   $('loading').classList.remove('hidden'); $('out').innerHTML = ''; $('error').classList.add('hidden');
   $('bar').style.width = '3%'; $('label').textContent = 'Listing Battle Frontier tournaments…';
-  const listed = await listTournaments();
-  const cache = loadCache(), got = {}, failed = [];
-  await readBrackets(listed, cache, got, failed, 'Reading brackets');
-  const older = await findOlder(listed, cache, got, failed);
+  const [listed, saved] = await Promise.all([listTournaments(), loadSaved()]);
+  const cache = loadCache(), got = { ...saved?.sets }, failed = [];     // anything in the saved file is not fetched
+  await readBrackets(listed, cache, got, failed, 'Reading new brackets');
+  // the saved file already includes the older events; only go looking for them without it
+  const older = saved ? saved.items : await findOlder(listed, cache, got, failed);
   const items = [...new Map([...older, ...listed].map(x => [x.id, x])).values()];
 
   const sets = [], names = {}, games = {};
@@ -170,17 +193,18 @@ async function load() {
         const g = games[id] || (games[id] = [0, 0]);
         g[0] += won; g[1] += lost;
       }
-      if (full && x !== y) sets.push({ a, b, s: x > y ? 1 : 0, x, y, sweep: Math.min(x, y) === 0, tier, region, t: start + (round - 1) * 7 * 864e5 });
+      if (full && x !== y) sets.push({ a, b, s: x > y ? 1 : 0, sweep: Math.min(x, y) === 0, tier, region, t: start + (round - 1) * 7 * 864e5 });
     }
   }
-  DATA = { sets, names, games, failed, events, older: olderRead };
+  DATA = { sets, names, games, failed, events, older: olderRead, saved: saved?.updated };
   $('loading').classList.add('hidden');
 }
 
 function compute() {
-  const { sets } = DATA, scoring = ui.score === 'game' ? EACH_GAME : WHOLE_MATCH;
-  const fixed = TIER_START && Object.fromEntries(Object.entries(TIER_START).map(([t, v]) => [t, v - BASE]));
-  const offsets = fixed || fitTierOffsets(sets, TIERS, scoring);
+  const { sets } = DATA;
+  const offsets = TIER_START
+    ? Object.fromEntries(Object.entries(TIER_START).map(([t, v]) => [t, v - BASE]))
+    : fitTierOffsets(sets, TIERS);
   const home = homeTiers(sets);
   const away = {};                                          // sets each player has in a tier other than their first
   for (const x of sets) if (x.tier) for (const id of [x.a, x.b]) if (home[id] !== x.tier) away[id] = (away[id] || 0) + 1;
@@ -189,18 +213,7 @@ function compute() {
   const count = {};
   for (const id in home) count[home[id]] = (count[home[id]] || 0) + 1;
   const start = ui.mode === 'tiered' ? id => BASE + (offsets[home[id]] || 0) : () => BASE;
-  if (!DATA.tests) {
-    const eachGame = k => ({ perGame: true, k });
-    const rows = [
-      ['Whole match', { scoring: WHOLE_MATCH }],
-      ['Whole match, everyone equal', { scoring: WHOLE_MATCH, flat: true }],
-      ...[10, K_GAME, 24].map(k => [`Each game, K ${k}${k === K_GAME ? ' (in use)' : ''}`, { scoring: eachGame(k) }]),
-      ['Each game, everyone equal', { scoring: EACH_GAME, flat: true }],
-    ];
-    const out = backtest(sets, TIERS, rows.map(r => r[1]), fixed);
-    DATA.tests = rows.map((r, i) => ({ label: r[0], ...out[i] }));
-  }
-  RESULT = { offsets, movers, count, players: runElo(sets, start, null, scoring) };
+  RESULT = { offsets, movers, count, players: runElo(sets, start), test: backtest(sets, TIERS, TIER_START ? offsets : null) };
 }
 
 function renderTable() {
@@ -219,13 +232,12 @@ function renderTable() {
 }
 
 function render() {
-  const { sets, events, older, failed } = DATA, { offsets, movers, count } = RESULT, { tests } = DATA;
-  const seg = (key, v, label) => `<button type="button" data-${key}="${v}" aria-pressed="${ui[key] === v}">${label}</button>`;
+  const { sets, events, older, failed, saved } = DATA, { offsets, movers, count, test } = RESULT;
+  const seg = (v, label) => `<button type="button" data-mode="${v}" aria-pressed="${ui.mode === v}">${label}</button>`;
   const row = (label, t) => `<tr><td class="l">${label}</td><td>${(t.acc * 100).toFixed(1)}%</td><td>${t.loss.toFixed(3)}</td></tr>`;
   $('out').innerHTML = `
-    <div class="seg scroll" id="score">${seg('score', 'game', 'Each game')}${seg('score', 'match', 'Whole match')}</div>
-    <div class="seg scroll" id="mode">${seg('mode', 'tiered', 'Tier starting points')}${seg('mode', 'flat', 'Everyone equal')}</div>
-    <p class="caption">${sets.length.toLocaleString()} sets from ${events} tournaments (${older} older ones)<br>Sets = best-of-3 matches won and lost. Game% = single games won, like Player History. ${ui.score === 'game' ? 'Every game counts on its own, so a favorite can lose rating on a 2-1.' : 'A 3-0 moves ratings more than a 2-1.'}</p>
+    <div class="seg scroll" id="mode">${seg('tiered', 'Tier starting points')}${seg('flat', 'Everyone equal')}</div>
+    <p class="caption">${sets.length.toLocaleString()} sets from ${events} tournaments (${older} older ones)${saved ? ` · saved file from ${esc(saved)}` : ''}<br>Sets = best-of-3 matches won and lost. Game% = single games won, like Player History. A 3-0 moves ratings more than a 2-1.</p>
     ${failed.length ? `<div class="msg warn">Couldn't read ${failed.length}: ${failed.slice(0, 5).map(esc).join(', ')}</div>` : ''}
     <div class="filters">
       <label>Search<input id="q" class="field" type="search" autocapitalize="off" spellcheck="false" value="${esc(ui.q)}" placeholder="Trainer name"></label>
@@ -238,15 +250,15 @@ function render() {
       }</tbody></table>
       <p class="caption">Few players in the last column means that tier's number is a weak estimate.</p></div></details>
     <details class="poke"><summary>How well do the ratings predict?</summary><div class="inner">
-      <table class="rank-table"><thead><tr><th class="l">Scoring</th><th>Favorite won</th><th>Error (lower is better)</th></tr></thead><tbody>
-        ${tests.map(t => row(t.label, t)).join('')}</tbody></table>
-      <p class="caption">Tested on ${tests[0].n} matches from the newest quarter of results. 50% is a coin flip.</p></div></details>
+      <table class="rank-table"><thead><tr><th class="l">Start</th><th>Favorite won</th><th>Error (lower is better)</th></tr></thead><tbody>
+        ${row('Everyone equal', test.flat)}${row('Tier starting points', test.tiered)}${row('Tiers, ignoring 3-0 vs 2-1', test.noMargin)}</tbody></table>
+      <p class="caption">Tested on ${test.tiered.n} sets from the newest quarter of results. 50% is a coin flip.</p></div></details>
     <div class="actions"><button class="btn" id="refresh" type="button">Re-read everything</button></div>`;
   $('q').oninput = e => { ui.q = e.target.value; ui.limit = 100; renderTable(); };
   $('min').onchange = e => { ui.min = +e.target.value; ui.limit = 100; renderTable(); };
-  for (const key of ['score', 'mode']) $(key).onclick = e => {
-    const b = e.target.closest('button');
-    if (b && b.dataset[key] !== ui[key]) { ui[key] = b.dataset[key]; compute(); render(); }
+  $('mode').onclick = e => {
+    const b = e.target.closest('[data-mode]');
+    if (b && b.dataset.mode !== ui.mode) { ui.mode = b.dataset.mode; compute(); render(); }
   };
   $('refresh').onclick = () => { try { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(OLD_KEY); } catch {} start(); };
   renderTable();
