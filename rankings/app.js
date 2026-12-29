@@ -32,6 +32,7 @@ const loadCache = () => { try { return JSON.parse(localStorage.getItem(CACHE_KEY
 const saveCache = c => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(c)); } catch {} };
 
 const tierOf = name => TIERS.find(t => new RegExp('\\b' + t + '\\b', 'i').test(name)) || null;
+const regionOf = name => REGIONS.find(r => new RegExp('\\b' + r + '\\b', 'i').test(name)) || null;
 const wanted = it => /battle frontier/i.test(it.name || '') && (it.round || 0) > 0 && !SKIP_EVENTS.some(re => re.test(it.name));
 
 async function listTournaments() {
@@ -162,14 +163,14 @@ async function load() {
     if (!c || !c.sets.length) continue;
     events++; if (!listedIds.has(it.id)) olderRead++;
     Object.assign(names, c.names);
-    const start = Date.parse(it.startDate) || 0, tier = tierOf(it.name);
+    const start = Date.parse(it.startDate) || 0, tier = tierOf(it.name), region = regionOf(it.name);
     for (const [a, b, x, y, round, full] of c.sets) {
       // game totals count every game played, like the Player History page; ratings only use finished sets with a winner
       for (const [id, won, lost] of [[a, x, y], [b, y, x]]) {
         const g = games[id] || (games[id] = [0, 0]);
         g[0] += won; g[1] += lost;
       }
-      if (full && x !== y) sets.push({ a, b, s: x > y ? 1 : 0, tier, t: start + (round - 1) * 7 * 864e5 });
+      if (full && x !== y) sets.push({ a, b, s: x > y ? 1 : 0, sweep: Math.min(x, y) === 0, tier, region, t: start + (round - 1) * 7 * 864e5 });
     }
   }
   DATA = { sets, names, games, failed, events, older: olderRead };
@@ -199,9 +200,9 @@ function renderTable() {
   const list = ranked.filter(p => !q || String(DATA.names[p.id]).toLowerCase().includes(q));
   const pct = x => (x * 100).toFixed(1) + '%';
   $('table').innerHTML = `<p class="caption">${ranked.length} players with at least ${ui.min} sets</p>
-    <div class="tablewrap"><table class="rank-table"><thead><tr><th>#</th><th class="l">Trainer</th><th>Rating</th><th>Sets</th><th>Game%</th><th>Tier</th></tr></thead><tbody>${
+    <div class="tablewrap"><table class="rank-table"><thead><tr><th>#</th><th class="l">Trainer</th><th>Rating</th><th>Sets</th><th>Game%</th><th>Region</th></tr></thead><tbody>${
       list.slice(0, ui.limit).map(p => `<tr><td>${p.rank}</td><td class="l"><a href="../#history/${encodeURIComponent(DATA.names[p.id])}">${esc(DATA.names[p.id])}</a></td>
-        <td><b>${Math.round(p.r)}</b></td><td>${p.w}–${p.l}</td><td>${pct(DATA.games[p.id][0] / (DATA.games[p.id][0] + DATA.games[p.id][1]))}</td><td>${esc(p.tier || '—')}</td></tr>`).join('')
+        <td><b>${Math.round(p.r)}</b></td><td>${p.w}–${p.l}</td><td>${pct(DATA.games[p.id][0] / (DATA.games[p.id][0] + DATA.games[p.id][1]))}</td><td>${esc(p.region || '—')}</td></tr>`).join('')
     }</tbody></table></div>${list.length > ui.limit ? '<div class="actions"><button class="btn" id="more" type="button">Show more</button></div>' : ''}`;
   const more = $('more');
   if (more) more.onclick = () => { ui.limit += 100; renderTable(); };
@@ -213,7 +214,7 @@ function render() {
   const row = (label, t) => `<tr><td class="l">${label}</td><td>${(t.acc * 100).toFixed(1)}%</td><td>${t.loss.toFixed(3)}</td></tr>`;
   $('out').innerHTML = `
     <div class="seg scroll" id="mode">${seg('tiered', 'Tier starting points')}${seg('flat', 'Everyone equal')}</div>
-    <p class="caption">${sets.length.toLocaleString()} sets from ${events} tournaments (${older} older ones)<br>Sets = best-of-3 matches won and lost. Game% = single games won, like Player History.</p>
+    <p class="caption">${sets.length.toLocaleString()} sets from ${events} tournaments (${older} older ones)<br>Sets = best-of-3 matches won and lost. Game% = single games won, like Player History. A 3-0 moves ratings more than a 2-1.</p>
     ${failed.length ? `<div class="msg warn">Couldn't read ${failed.length}: ${failed.slice(0, 5).map(esc).join(', ')}</div>` : ''}
     <div class="filters">
       <label>Search<input id="q" class="field" type="search" autocapitalize="off" spellcheck="false" value="${esc(ui.q)}" placeholder="Trainer name"></label>
@@ -227,7 +228,7 @@ function render() {
       <p class="caption">Few players in the last column means that tier's number is a weak estimate.</p></div></details>
     <details class="poke"><summary>How well do the ratings predict?</summary><div class="inner">
       <table class="rank-table"><thead><tr><th class="l">Start</th><th>Favorite won</th><th>Error (lower is better)</th></tr></thead><tbody>
-        ${row('Everyone equal', test.flat)}${row('Tier starting points', test.tiered)}</tbody></table>
+        ${row('Everyone equal', test.flat)}${row('Tier starting points', test.tiered)}${row('Tiers, ignoring 3-0 vs 2-1', test.noMargin)}</tbody></table>
       <p class="caption">Tested on ${test.tiered.n} sets from the newest quarter of results. 50% is a coin flip.</p></div></details>
     <div class="actions"><button class="btn" id="refresh" type="button">Re-read everything</button></div>`;
   $('q').oninput = e => { ui.q = e.target.value; ui.limit = 100; renderTable(); };
