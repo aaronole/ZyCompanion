@@ -6,7 +6,7 @@
 const BASE = 1500;
 const K_NEW = 48, K_SETTLED = 32, NEW_SETS = 10;   // ratings move faster for a player's first 10 sets
 /* How much a set counts by its margin. The winner always gains; a 3-0 moves ratings about 1.5x as far as a 2-1. */
-const SWEEP = 1.5, CLOSE = 0.85;
+const SWEEP = 3, CLOSE = 1;
 const weightOf = x => (x.sweep ? SWEEP : CLOSE);
 const expected = (ra, rb) => 1 / (1 + Math.pow(10, (rb - ra) / 400));
 
